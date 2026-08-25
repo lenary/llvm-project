@@ -746,6 +746,19 @@ void AnnotateIgnoreWritesEnd(const char *file, int line);
 #define LLVM_PREFERRED_TYPE(T)
 #endif
 
+/// \macro LLVM_PACKED_ENUM
+/// Declare a C++ data member named \p Name as an unsigned bit-field of \p Width
+/// bits. In debug info, prefer the enum type \p Type instead of the unsigned
+/// storage type.
+#define LLVM_PACKED_ENUM(Type, Width, Name)                                    \
+  LLVM_PREFERRED_TYPE(Type)                                                    \
+  unsigned Name : (Width)
+
+/// \macro LLVM_PACKED_BOOL
+/// Declare a C++ data member named \p Name as a one-bit unsigned bit-field. In
+/// debug info, prefer bool instead of the unsigned storage type.
+#define LLVM_PACKED_BOOL(Name) LLVM_PACKED_ENUM(bool, 1, Name)
+
 #if LLVM_HAS_CPP_ATTRIBUTE(clang::ptrauth_vtable_pointer) &&                   \
     (defined(__PTRAUTH__) || __has_feature(ptrauth_calls))
 #define LLVM_MOVABLE_POLYMORPHIC_TYPE                                          \

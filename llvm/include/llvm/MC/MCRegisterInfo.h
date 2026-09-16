@@ -39,40 +39,71 @@ public:
   using iterator = const MCPhysReg*;
   using const_iterator = const MCPhysReg*;
 
-  // TODO: reorder fields to reduce memory usage.
-  const uint32_t RegsOff;   ///< Relative offset to MCPhysReg array.
-  const uint32_t RegSetOff; ///< Relative offset to uint8_t array.
+  const LaneBitmask LaneMask;
+
+  /// Offset from `this` to array of MCPhysReg representing the registers in
+  /// this class.
+  /// Bounded by `RegsSize`.
+  const uint32_t RegsOff;
+
+  /// Offset from `this` to a bitmask that represents whether a specific
+  /// register is in this register class.
+  /// Bounded by `RegSetSize`, but accesses must be offset by `RegSetBegin`.
+  const uint32_t RegSetOff;
+
+  /// Offset from `RegClassStrings` to the name for this class.
   const uint32_t NameIdx;
+
+  /// Size of the Physical Register.
   const uint32_t RegSizeInBits;
+
+  /// Offset from `this` to a bitmask representing whether a specific register
+  /// class is a subclass of this register class.
+  const uint32_t SubClassMaskOff;
+
+  /// Offset from `this` to a the array of MCPhysRegs
+  const uint32_t SuperRegIndicesOff;
+
+  /// Offset from `this` to an array of superclass indexes.
+  const uint32_t SuperClassesOff;
+
+  const LLVM_PACKED_BOOL(Allocatable);
+  const LLVM_PACKED_BOOL(BaseClass);
+
+  // Change allocation priority heuristic used by greedy.
+  const LLVM_PACKED_BOOL(GlobalPriority);
+
+  /// Whether the class supports two (or more) disjunct subregister indices.
+  const LLVM_PACKED_BOOL(HasDisjunctSubRegs);
+  /// Whether a combination of subregisters can cover every register in the
+  /// class. See also the CoveredBySubRegs description in Target.td.
+  const LLVM_PACKED_BOOL(CoveredBySubRegs);
+
+  /// Number of registers in this class
   const uint16_t RegsSize;
+
   /// Register denoted by first bit in RegSet.
   const MCPhysReg RegSetBegin;
+
+  /// Size of the underlying RegSet bitmap used to represent which registers are
+  /// in this class.
   const uint16_t RegSetSize;
+  
+  /// Number of superclasses of this class.
+  const uint16_t SuperClassesSize;
+
   const uint16_t ID;
   const uint8_t CopyCost;
-  const bool Allocatable;
-  const bool BaseClass;
 
-  const uint32_t SubClassMaskOff;    ///< Relative offset to uint32_t array.
-  const uint32_t SuperRegIndicesOff; ///< Relative offset to MCPhysReg array.
-  const LaneBitmask LaneMask;
   /// Classes with a higher priority value are assigned first by register
   /// allocators using a greedy heuristic. The value is in the range [0,31].
   const uint8_t AllocationPriority;
 
-  // Change allocation priority heuristic used by greedy.
-  const bool GlobalPriority;
-
   /// Configurable target specific flags.
   const uint8_t TSFlags;
+
+  /// TargetStackID::Value Denoting stack to spill this to.
   const uint8_t SpillStackID;
-  /// Whether the class supports two (or more) disjunct subregister indices.
-  const bool HasDisjunctSubRegs;
-  /// Whether a combination of subregisters can cover every register in the
-  /// class. See also the CoveredBySubRegs description in Target.td.
-  const bool CoveredBySubRegs;
-  const uint32_t SuperClassesOff; ///< Relative offset to unsigned array.
-  const uint16_t SuperClassesSize;
 
   /// getID() - Return the register class ID number.
   ///
@@ -171,7 +202,7 @@ public:
   /// To use it, consider the returned array as a chunk of memory that
   /// contains an array of bits of size NumRegClasses. Each 32-bit chunk
   /// contains a bitset of the ID of the subclasses in big-endian style.
-
+  ///
   /// I.e., the representation of the memory from left to right at the
   /// bit level looks like:
   /// [31 30 ... 1 0] [ 63 62 ... 33 32] ...
@@ -212,6 +243,7 @@ public:
   /// of their subregisters. Returns 1 if there are no subregisters.
   LaneBitmask getLaneMask() const { return LaneMask; }
 };
+static_assert(sizeof(MCRegisterClass) <= 56, "Keep MCRegisterClass small");
 
 template <unsigned RegClassCount, unsigned RegCount, unsigned BitSetSize,
           unsigned SubClassMaskSize, unsigned SuperRegIdxSeqSize,

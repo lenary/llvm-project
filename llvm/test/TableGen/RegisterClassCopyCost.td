@@ -8,8 +8,8 @@
 include "llvm/Target/Target.td"
 
 // CHECK: extern const MCRegisterClassStorage<{{[0-9, ]+}}> MyTargetMCRegisterClassStorage = {
-// CHECK: 1, /* CopyCost */
-// CHECK: 255, /* CopyCost */
+// CHECK: /*CopyCost=*/1,
+// CHECK: /*CopyCost=*/255,
 
 def MyTargetISA : InstrInfo;
 def MyTarget : Target { let InstructionSet = MyTargetISA; }

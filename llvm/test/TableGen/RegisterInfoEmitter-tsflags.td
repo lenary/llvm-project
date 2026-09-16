@@ -39,10 +39,10 @@ def SDRegs : MyClass<32, [i32], (add D, S)>{
 def MyTarget : Target;
 
 // CHECK:  SDRegsRegClassID
-// CHECK:  0x07, /* TSFlags */
+// CHECK:  /*TSFlags=*/0x07,
 // CHECK:  DRegsRegClassID
-// CHECK:  0x06, /* TSFlags */
+// CHECK:  /*TSFlags=*/0x06,
 // CHECK:  MyRegsRegClassID
-// CHECK:  0x00, /* TSFlags */
+// CHECK:  /*TSFlags=*/0x00,
 // CHECK:  SRegsRegClassID
-// CHECK:  0x01, /* TSFlags */
+// CHECK:  /*TSFlags=*/0x01,

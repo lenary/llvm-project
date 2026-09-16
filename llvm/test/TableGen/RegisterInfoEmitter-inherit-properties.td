@@ -69,10 +69,10 @@ def ABRC3 : MyClass<32, [untyped], (add ARC3, BRC3)> {
 def TestTarget : Target;
 
 // CHECK: ARC3_with_sub0_sub1RegClassID
-// CHECK:   0x01, /* TSFlags */
+// CHECK:   /*TSFlags=*/0x01,
 
 // CHECK: ARC3_with_sub1_sub2RegClassID
-// CHECK:   0x01, /* TSFlags */
+// CHECK:   /*TSFlags=*/0x01,
 
 // CHECK: ARC3_with_sub0_sub1 */ Test::ABRC3RegClassID, Test::ARC3RegClassID, Test::ABRC3_with_sub0_sub1RegClassID
 // CHECK: ARC3_with_sub1_sub2 */ Test::ABRC3RegClassID, Test::ARC3RegClassID, Test::ABRC3_with_sub1_sub2RegClassID

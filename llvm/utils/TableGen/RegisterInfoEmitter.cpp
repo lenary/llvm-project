@@ -721,6 +721,12 @@ static void printMask(raw_ostream &OS, LaneBitmask Val) {
   OS << "LaneBitmask(0x" << PrintLaneMask(Val) << ')';
 }
 
+static llvm::raw_ostream &operator<<(llvm::raw_ostream &OS,
+                                    const LaneBitmask &Val) {
+  printMask(OS, Val);
+  return OS;
+}
+
 // Try to combine Idx's compose map into Vec if it is compatible.
 // Return false if it's not possible.
 static bool combine(const CodeGenSubRegIndex *Idx,
@@ -895,8 +901,7 @@ void RegisterInfoEmitter::emitComposeSubRegIndexLaneMask(raw_ostream &OS,
     OS << "    ";
     const SmallVectorImpl<MaskRolPair> &Sequence = Sequences[s];
     for (const MaskRolPair &P : Sequence) {
-      printMask(OS << "{ ", P.Mask);
-      OS << format(", %2u }, ", P.RotateLeft);
+      OS << "{ " << P.Mask << ", " << format("%2u", P.RotateLeft) << " }, ";
     }
     OS << "{ LaneBitmask::getNone(), 0 }";
     if (s + 1 != se)
@@ -1229,31 +1234,33 @@ void RegisterInfoEmitter::runMCDesc(raw_ostream &OS, raw_ostream &MainOS,
           .str();
     };
 
-    OS << "    {\n      " << GetOff("Regs", RCIndices.RegIdx) << ",\n      "
-       << GetOff("BitSets", RCIndices.BitSetIdx) << ",\n      "
-       << RegClassStrings.get(RC.getName()) << ",\n      " << RegSize
-       << ",\n      " << RC.getOrder().size() << ",\n      "
-       << RCIndices.MinRegVal << ", /* MinRegVal */\n      "
-       << RCIndices.RegSetSize << ", /* RegSetSize */\n      "
-       << RC.getQualifiedIdName() << ",\n      "
-       << static_cast<unsigned>(RC.CopyCost) << ", /* CopyCost */\n      "
-       << (RC.Allocatable ? "true" : "false") << ", /* Allocatable */\n      "
-       << (RC.getBaseClassOrder() ? "true" : "false") << ",\n      "
-       << GetOff("SubClassMasks", RCIndices.SubClassMaskIdx) << ",\n      "
-       << GetOff("SuperRegIdxSeqs",
-                 SuperRegIdxSeqs.get(SuperRegIdxLists[RC.EnumValue]))
-       << ",\n      ";
-    printMask(OS, RC.LaneMask);
-    OS << ",\n      " << (unsigned)RC.AllocationPriority << ",\n      "
-       << (RC.GlobalPriority ? "true" : "false") << ",\n      "
-       << format("0x%02x", RC.TSFlags) << ", /* TSFlags */\n      "
-       << (unsigned)RC.SpillStackID << ", /* SpillStackID */\n      "
-       << (RC.HasDisjunctSubRegs ? "true" : "false")
-       << ", /* HasDisjunctSubRegs */\n      "
-       << (RC.CoveredBySubRegs ? "true" : "false")
-       << ", /* CoveredBySubRegs */\n      "
-       << GetOff("SuperClasses", RCIndices.SuperClassIdx) << ",\n      "
-       << RC.getSuperClasses().size() << "\n    },\n";
+    auto GetBool = [](bool X) -> std::string {
+      return X ? "true" : "false";
+    };
+
+    OS << "    {\n      /*LaneMask=*/" << RC.LaneMask;
+    OS << ",\n      /*RegsOff=*/" << GetOff("Regs", RCIndices.RegIdx);
+    OS << ",\n      /*RegSetOff=*/" << GetOff("BitSets", RCIndices.BitSetIdx);
+    OS << ",\n      /*NameIdx=*/" << RegClassStrings.get(RC.getName());
+    OS << ",\n      /*RegSizeInBits=*/" << RegSize;
+    OS << ",\n      /*SubClassMaskOff=*/" << GetOff("SubClassMasks", RCIndices.SubClassMaskIdx);
+    OS << ",\n      /*SuperRegIndicesOff*/" << GetOff("SuperRegIdxSeqs", SuperRegIdxSeqs.get(SuperRegIdxLists[RC.EnumValue]));
+    OS << ",\n      /*SuperClassesOff=*/" << GetOff("SuperClasses", RCIndices.SuperClassIdx);
+    OS << ",\n      /*RegsSize=*/" << RC.getOrder().size();
+    OS << ",\n      /*RegSetBegin=*/" << RCIndices.MinRegVal;
+    OS << ",\n      /*RegSetSize=*/" << RCIndices.RegSetSize;
+    OS << ",\n      /*SuperClassesSize=*/" << RC.getSuperClasses().size();
+    OS << ",\n      /*ID=*/" << RC.getQualifiedIdName();
+    OS << ",\n      /*CopyCost=*/" << static_cast<unsigned>(RC.CopyCost);
+    OS << ",\n      /*AllocationPriority=*/" << static_cast<unsigned>(RC.AllocationPriority);
+    OS << ",\n      /*TSFlags=*/" << format("0x%02x", RC.TSFlags);
+    OS << ",\n      /*SpillStackID=*/" << static_cast<unsigned>(RC.SpillStackID);
+    OS << ",\n      /*Allocatable=*/" << GetBool(RC.Allocatable);
+    OS << ",\n      /*BaseClass=*/" << GetBool(RC.getBaseClassOrder().has_value());
+    OS << ",\n      /*GlobalPriority=*/" << GetBool(RC.GlobalPriority);
+    OS << ",\n      /*HasDisjunctSubRegs=*/" << GetBool(RC.HasDisjunctSubRegs);
+    OS << ",\n      /*CoveredBySubRegs=*/" << GetBool(RC.CoveredBySubRegs);
+    OS << "\n    },\n";
   }
 
   OS << "  },\n  {\n";
@@ -1581,8 +1588,7 @@ void RegisterInfoEmitter::runTargetDesc(raw_ostream &OS, raw_ostream &MainOS,
      << "SubRegIndexLaneMaskTable[] = {\n  "
         "LaneBitmask::getAll(),\n";
   for (const auto &Idx : SubRegIndices) {
-    printMask(OS << "  ", Idx.LaneMask);
-    OS << ", // " << Idx.getName() << '\n';
+    OS << "  " << Idx.LaneMask << ", // " << Idx.getName() << '\n';
   }
   OS << " };\n\n";
 
@@ -1906,7 +1912,7 @@ void RegisterInfoEmitter::runTargetDesc(raw_ostream &OS, raw_ostream &MainOS,
 
   )",
                 ClassName, TargetName);
-  printMask(OS, RegBank.CoveringLanes);
+  OS << RegBank.CoveringLanes;
   OS << formatv(R"(, {0}RegClassInfos, {0}VTLists, HwMode) {{
   InitMCRegisterInfo({0}RegDesc, {1}, RA, PC,
     &get{0}MCRegisterClass(0), {2}, {0}RegUnitRoots, {3}, {0}RegDiffLists,

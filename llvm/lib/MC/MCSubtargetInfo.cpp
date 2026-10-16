@@ -255,17 +255,36 @@ void MCSubtargetInfo::setDefaultFeatures(StringRef CPU, StringRef TuneCPU,
   FeatureString = std::string(FS);
 }
 
+StringRef MCSubtargetInfo::getTunableValueString(unsigned Tunable) const {
+  assert(Tunable < ProcTunables.size() && "Tunable index out of bounds");
+  StringRef TunableName = ProcTunables[Tunable].key();
+  StringRef Rest = TunablesString;
+  StringRef Value;
+
+  while (!Rest.empty()) {
+    auto [Entry, Remaining] = Rest.split(',');
+    auto [Key, EntryValue] = Entry.split('=');
+    if (Entry.contains('=') && Key == TunableName)
+      Value = EntryValue;
+    Rest = Remaining;
+  }
+
+  return Value;
+}
+
 MCSubtargetInfo::MCSubtargetInfo(
-    const Triple &TT, StringRef C, StringRef TC, StringRef FS, StringTable PN,
-    ArrayRef<SubtargetFeatureKV> PF, ArrayRef<SubtargetSubTypeKV> PD,
+    const Triple &TT, StringRef C, StringRef TC, StringRef FS, StringRef TS,
+    StringTable PN, ArrayRef<SubtargetFeatureKV> PF,
+    ArrayRef<SubtargetTunableKV> PT, ArrayRef<SubtargetSubTypeKV> PD,
     ArrayRef<SubtargetSubTypeAliasKV> PA, const MCSchedModel *PSM,
     const MCWriteProcResEntry *WPR, const MCWriteLatencyEntry *WL,
     const MCReadAdvanceEntry *RA, const InstrStage *IS, const unsigned *OC,
     const unsigned *FP)
     : TargetTriple(TT), CPU(std::string(C)), TuneCPU(std::string(TC)),
-      ProcNames(PN), ProcFeatures(PF), ProcDesc(PD), ProcAliases(PA),
-      ProcSchedModels(PSM), WriteProcResTable(WPR), WriteLatencyTable(WL),
-      ReadAdvanceTable(RA), Stages(IS), OperandCycles(OC), ForwardingPaths(FP) {
+      TunablesString(std::string(TS)), ProcNames(PN), ProcFeatures(PF),
+      ProcTunables(PT), ProcDesc(PD), ProcAliases(PA), ProcSchedModels(PSM),
+      WriteProcResTable(WPR), WriteLatencyTable(WL), ReadAdvanceTable(RA),
+      Stages(IS), OperandCycles(OC), ForwardingPaths(FP) {
   InitMCProcessorInfo(CPU, TuneCPU, FS);
 }
 

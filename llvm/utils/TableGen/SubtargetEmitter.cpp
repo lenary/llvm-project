@@ -80,11 +80,14 @@ class SubtargetEmitter : TargetFeaturesEmitter {
   CodeGenSchedModels &SchedModels;
 
   FeatureMapTy emitEnums(raw_ostream &OS);
+  void emitTunableEnums(raw_ostream &OS);
   void emitSubtargetInfoMacroCalls(raw_ostream &OS);
 
   struct MCDescInfo {
     unsigned NumFeatures;
     unsigned FeatureStrTabSize;
+    unsigned NumTunables;
+    unsigned TunableStrTabSize;
     unsigned NumProcs;
     unsigned NumAliases;
     unsigned SubTypeStrTabSize;
@@ -101,6 +104,7 @@ class SubtargetEmitter : TargetFeaturesEmitter {
   };
   std::pair<unsigned, unsigned>
   featureKeyValues(raw_ostream &OS, const FeatureMapTy &FeatureMap);
+  std::pair<unsigned, unsigned> tunableKeyValues(raw_ostream &OS);
   CPUKeyValuesInfo cpuKeyValues(raw_ostream &OS,
                                 const FeatureMapTy &FeatureMap);
   void formItineraryStageString(const std::string &Names,
@@ -155,6 +159,9 @@ class SubtargetEmitter : TargetFeaturesEmitter {
                           StringRef Behavior);
   void parseFeaturesFunction(raw_ostream &OS);
 
+  void emitTunableInfoMacroCalls(raw_ostream &OS);
+  StringRef getTunableType(const Record *) const;
+
 public:
   SubtargetEmitter(const RecordKeeper &R)
       : TargetFeaturesEmitter(R), TGT(R), SchedModels(TGT.getSchedModels()) {}
@@ -194,6 +201,56 @@ void SubtargetEmitter::emitSubtargetInfoMacroCalls(raw_ostream &OS) {
 
     OS << "GET_SUBTARGETINFO_MACRO(" << FieldName << ", " << Default << ", "
        << Getter << ")\n";
+  }
+}
+
+void SubtargetEmitter::emitTunableEnums(raw_ostream &OS) {
+  std::vector<const Record *> TunableList =
+      Records.getAllDerivedDefinitions("SubtargetTunable");
+
+  llvm::erase_if(TunableList, [](const Record *Rec) {
+    return Rec->getValueAsString("Name").empty();
+  });
+  if (TunableList.empty())
+    return;
+
+  sortAndReportDuplicates(TunableList, "Tunable");
+
+  NamespaceEmitter TargetNS(OS, Target);
+  OS << "enum SubtargetTunableKeys : unsigned {\n";
+  for (auto [Idx, Tunable] : enumerate(TunableList))
+    OS << "  " << Tunable->getName() << " = " << Idx << ",\n";
+  OS << "};\n";
+}
+
+StringRef SubtargetEmitter::getTunableType(const Record *TunableType) const {
+  assert(TunableType->isSubClassOf("TunableType") && "Must be a TunableType");
+
+  return llvm::StringSwitch<StringRef>(TunableType->getName())
+      .Case("IntegerTunable", "int64_t")
+      .DefaultUnreachable(
+          "Add new TunableTypes to SubtargetEmitter::getTunableType");
+}
+
+void SubtargetEmitter::emitTunableInfoMacroCalls(raw_ostream &OS) {
+  IfDefEmitter IfDefMacro(OS, "GET_SUBTARGET_TUNABLE_MACRO",
+                          /*LateUndef=*/true);
+
+  std::vector<const Record *> TunableList =
+      Records.getAllDerivedDefinitions("SubtargetTunable");
+  llvm::sort(TunableList, LessRecordFieldFieldName());
+
+  for (const Record *Tunable : TunableList) {
+    const StringRef FieldName = Tunable->getValueAsString("FieldName");
+    const StringRef FieldDefault = Tunable->getValueAsString("Default");
+
+    const StringRef FieldTy = getTunableType(Tunable->getValueAsDef("Type"));
+
+    const std::string Getter =
+        FieldName.substr(0, 1).lower() + FieldName.substr(1).str();
+
+    OS << "GET_SUBTARGET_TUNABLE_MACRO(" << FieldName << ", " << FieldTy
+       << ", (" << FieldDefault << "), " << Getter << ")\n";
   }
 }
 
@@ -260,6 +317,56 @@ SubtargetEmitter::featureKeyValues(raw_ostream &OS,
   OS << "};\n";
 
   return {FeatureList.size(), StrTab.size() + 1};
+}
+
+std::pair<unsigned, unsigned>
+SubtargetEmitter::tunableKeyValues(raw_ostream &OS) {
+  std::vector<const Record *> TunableList =
+      Records.getAllDerivedDefinitions("SubtargetTunable");
+
+  // Remove tunables with empty name.
+  llvm::erase_if(TunableList, [](const Record *Rec) {
+    return Rec->getValueAsString("Name").empty();
+  });
+  if (TunableList.empty())
+    return {0, 0};
+
+  // Sort and check duplicate Tunable name.
+  sortAndReportDuplicates(TunableList, "Tunable");
+
+  StringToOffsetTable StrTab;
+  // Offsets of CommandLineName and Description in StrTab.
+  SmallVector<std::pair<unsigned, unsigned>> StrOffs;
+  for (const Record *Tunable : TunableList) {
+    unsigned NameOff =
+        StrTab.GetOrAddStringOffset(Tunable->getValueAsString("Name"));
+    unsigned DescOff =
+        StrTab.GetOrAddStringOffset(Tunable->getValueAsString("Description"));
+    StrOffs.emplace_back(NameOff, DescOff);
+  }
+
+  // Begin tunable table.
+  OS << "// Sorted (by key) array of values for CPU tunables.\n"
+     << "extern const llvm::SubtargetTunableKVStorage< " << TunableList.size()
+     << ", " << (StrTab.size() + 1) << "> " << Target
+     << "TunableKVStorage = {\n  {\n";
+
+  for (auto [Idx, Tunable] : enumerate(TunableList)) {
+    // Emit as { "tunable", "description", enum }.
+    auto StrOff =
+        "sizeof(SubtargetTunableKV) * " + Twine(TunableList.size() - Idx);
+    OS << "    { " << StrOff << " + " << StrOffs[Idx].first << ", " << StrOff
+       << " + " << StrOffs[Idx].second << ", " << Target
+       << "::" << Tunable->getName() << " },\n";
+  }
+
+  OS << "  },\n";
+  StrTab.EmitString(OS);
+
+  // End tunable table.
+  OS << "};\n";
+
+  return {TunableList.size(), StrTab.size() + 1};
 }
 
 static void checkDuplicateCPUFeatures(StringRef CPUName,
@@ -2107,9 +2214,10 @@ void SubtargetEmitter::emitGenMCSubtargetInfo(raw_ostream &OS) {
   OS << "struct " << Target
      << "GenMCSubtargetInfo : public MCSubtargetInfo {\n";
   OS << "  " << Target << "GenMCSubtargetInfo(const Triple &TT,\n"
-     << "    StringRef CPU, StringRef TuneCPU, StringRef FS,\n"
+     << "    StringRef CPU, StringRef TuneCPU, StringRef FS, StringRef TS,\n"
      << "    StringTable PN,\n"
      << "    ArrayRef<SubtargetFeatureKV> PF,\n"
+     << "    ArrayRef<SubtargetTunableKV> PT,\n"
      << "    ArrayRef<SubtargetSubTypeKV> PD,\n"
      << "    ArrayRef<SubtargetSubTypeAliasKV> PA,\n"
      << "    const MCSchedModel *PSM,\n"
@@ -2117,8 +2225,8 @@ void SubtargetEmitter::emitGenMCSubtargetInfo(raw_ostream &OS) {
      << "    const MCWriteLatencyEntry *WL,\n"
      << "    const MCReadAdvanceEntry *RA, const InstrStage *IS,\n"
      << "    const unsigned *OC, const unsigned *FP) :\n"
-     << "      MCSubtargetInfo(TT, CPU, TuneCPU, FS, PN, PF, PD, PA, PSM,\n"
-     << "                      WPR, WL, RA, IS, OC, FP) { }\n\n"
+     << "      MCSubtargetInfo(TT, CPU, TuneCPU, FS, TS, PN, PF, PT, PD, PA,\n"
+     << "                      PSM, WPR, WL, RA, IS, OC, FP) { }\n\n"
      << "  unsigned resolveVariantSchedClass(unsigned SchedClass,\n"
      << "      const MCInst *MI, const MCInstrInfo *MCII,\n"
      << "      unsigned CPUID) const final {\n"
@@ -2156,7 +2264,9 @@ void SubtargetEmitter::emitMcInstrAnalysisPredicateFunctions(raw_ostream &OS) {
 FeatureMapTy SubtargetEmitter::emitEnums(raw_ostream &OS) {
   IfDefEmitter IfDef(OS, "GET_SUBTARGETINFO_ENUM");
   NamespaceEmitter NS(OS, "llvm");
-  return enumeration(OS);
+  FeatureMapTy FeatureMap = enumeration(OS);
+  emitTunableEnums(OS);
+  return FeatureMap;
 }
 
 SubtargetEmitter::MCDescInfo
@@ -2168,6 +2278,10 @@ SubtargetEmitter::emitMCDesc(raw_ostream &OS, const FeatureMapTy &FeatureMap) {
   auto [NumFeatures, FeatureStrTabSize] = featureKeyValues(OS, FeatureMap);
   Res.NumFeatures = NumFeatures;
   Res.FeatureStrTabSize = FeatureStrTabSize;
+  OS << "\n";
+  auto [NumTunables, TunableStrTabSize] = tunableKeyValues(OS);
+  Res.NumTunables = NumTunables;
+  Res.TunableStrTabSize = TunableStrTabSize;
   OS << "\n";
   emitSchedModel(OS);
   OS << "\n";
@@ -2182,12 +2296,17 @@ SubtargetEmitter::emitMCDesc(raw_ostream &OS, const FeatureMapTy &FeatureMap) {
 
   OS << "\nstatic inline MCSubtargetInfo *create" << Target
      << "MCSubtargetInfoImpl("
-     << "const Triple &TT, StringRef CPU, StringRef TuneCPU, StringRef FS) {\n";
+     << "const Triple &TT, StringRef CPU, StringRef TuneCPU, StringRef FS, "
+     << "StringRef TS = \"\") {\n";
   OS << "  return new " << Target
-     << "GenMCSubtargetInfo(TT, CPU, TuneCPU, FS, ";
+     << "GenMCSubtargetInfo(TT, CPU, TuneCPU, FS, TS, ";
   OS << "StringTable(" << Target << "SubTypeKVStorage.Strings), ";
   if (Res.NumFeatures)
     OS << Target << "FeatureKVStorage.Features, ";
+  else
+    OS << "{}, ";
+  if (Res.NumTunables)
+    OS << Target << "TunableKVStorage.Tunables, ";
   else
     OS << "{}, ";
   if (Res.NumProcs)
@@ -2236,7 +2355,7 @@ void SubtargetEmitter::emitHeader(raw_ostream &OS) {
   }
   OS << "struct " << ClassName << " : public TargetSubtargetInfo {\n"
      << "  explicit " << ClassName << "(const Triple &TT, StringRef CPU, "
-     << "StringRef TuneCPU, StringRef FS);\n"
+     << "StringRef TuneCPU, StringRef FS, StringRef TS = \"\");\n"
      << "public:\n"
      << "  unsigned resolveSchedClass(unsigned SchedClass, "
      << " const MachineInstr *DefMI,"
@@ -2296,6 +2415,11 @@ void SubtargetEmitter::emitCtor(raw_ostream &OS, MCDescInfo DescInfo) {
        << DescInfo.NumFeatures << ", " << DescInfo.FeatureStrTabSize << "> "
        << Target << "FeatureKVStorage;\n";
   }
+  if (DescInfo.NumTunables) {
+    OS << "extern const llvm::SubtargetTunableKVStorage<"
+       << DescInfo.NumTunables << ", " << DescInfo.TunableStrTabSize << "> "
+       << Target << "TunableKVStorage;\n";
+  }
   OS << "extern const llvm::SubtargetSubTypeKVStorage<" << DescInfo.NumProcs
      << ", " << DescInfo.NumAliases << ", " << DescInfo.SubTypeStrTabSize
      << "> " << Target << "SubTypeKVStorage;\n";
@@ -2315,12 +2439,15 @@ void SubtargetEmitter::emitCtor(raw_ostream &OS, MCDescInfo DescInfo) {
 
   std::string ClassName = Target + "GenSubtargetInfo";
   OS << ClassName << "::" << ClassName << "(const Triple &TT, StringRef CPU, "
-     << "StringRef TuneCPU, StringRef FS)\n";
-
-  OS << "  : TargetSubtargetInfo(TT, CPU, TuneCPU, FS, ";
+     << "StringRef TuneCPU, StringRef FS, StringRef TS)\n";
+  OS << "  : TargetSubtargetInfo(TT, CPU, TuneCPU, FS, TS, ";
   OS << "StringTable(" << Target << "SubTypeKVStorage.Strings), ";
   if (DescInfo.NumFeatures)
     OS << "ArrayRef(" << Target << "FeatureKVStorage.Features), ";
+  else
+    OS << "{}, ";
+  if (DescInfo.NumTunables)
+    OS << "ArrayRef(" << Target << "TunableKVStorage.Tunables), ";
   else
     OS << "{}, ";
   if (DescInfo.NumProcs) {
@@ -2360,6 +2487,7 @@ void SubtargetEmitter::run(raw_ostream &OS) {
 
   auto FeatureMap = emitEnums(OS);
   emitSubtargetInfoMacroCalls(OS);
+  emitTunableInfoMacroCalls(OS);
   MCDescInfo DescInfo = emitMCDesc(OS, FeatureMap);
   emitTargetDesc(OS);
   emitHeader(OS);

@@ -134,6 +134,35 @@ class AssemblerPredicate<dag cond, string name = ""> {
 }
 
 //===----------------------------------------------------------------------===//
+// Target Tunables - these are configurable values used for tuning. Unlike
+// features, they are not encoded as present/not-present and do not imply other
+// tunable values. They are encoded as `name=value`.
+
+class TunableType;
+def IntegerTunable : TunableType;
+
+class SubtargetTunable<string name, TunableType ty, string fieldName, string desc, code default = [{ {} }]> {
+  // Name - Tunable name. Used by command-line (`-mtunable=`) and `target-tunables`
+  // attribute to set the value.
+  string Name = name;
+
+  // Description - Tunable Description, used by command-line to display help
+  // information.
+  string Description = desc;
+
+  // Type - the underlying type for this tunable. Only specific types are
+  // supported (TunableType);
+  TunableType Type = ty;
+
+  // FieldName - Field in XXXSubtarget to be set by feature.
+  string FieldName = fieldName;
+
+  // Default - the default initializer for this value if the value is not given
+  // in `-mtunable=` or `target-tunables`.
+  code Default = default;
+}
+
+//===----------------------------------------------------------------------===//
 // Processor chip sets - These values represent each of the chip sets supported
 // by the scheduler. Each Processor definition requires corresponding
 // instruction itineraries.

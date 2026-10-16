@@ -72,8 +72,9 @@ struct SchedRegion;
 class LLVM_ABI TargetSubtargetInfo : public MCSubtargetInfo {
 protected: // Can only create subclasses...
   TargetSubtargetInfo(const Triple &TT, StringRef CPU, StringRef TuneCPU,
-                      StringRef FS, StringTable PN,
+                      StringRef FS, StringRef TS, StringTable PN,
                       ArrayRef<SubtargetFeatureKV> PF,
+                      ArrayRef<SubtargetTunableKV> PT,
                       ArrayRef<SubtargetSubTypeKV> PD,
                       ArrayRef<SubtargetSubTypeAliasKV> PA,
                       const MCSchedModel *PSM, const MCWriteProcResEntry *WPR,

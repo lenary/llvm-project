@@ -2261,6 +2261,16 @@ def TuneAvoidVXRM
                        "true", "Instructions that use VXRM should be avoided">;
 
 //===----------------------------------------------------------------------===//
+// Tunables (Key=Value)
+//===----------------------------------------------------------------------===//
+
+def TuneMispredictPenalty
+    : SubtargetTunable<"mispredict-penalty", IntegerTunable, "MispredictPenalty", "Default Mispredict Penalty", [{ -1 }]>;
+
+def TuneLoadLatency
+    : SubtargetTunable<"load-latency", IntegerTunable, "LoadLatency", "Default Load Latency", [{ -1 }]>;
+
+//===----------------------------------------------------------------------===//
 // CPU Families (alphabetized by vendor).
 //===----------------------------------------------------------------------===//
 

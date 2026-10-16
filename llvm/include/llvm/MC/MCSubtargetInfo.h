@@ -38,8 +38,8 @@ class MCInst;
 struct SubtargetFeatureKV {
   uint16_t KeyStrOff;
   uint16_t DescStrOff;
-  unsigned Value;                       ///< K-V integer value
-  FeatureBitArray Implies;              ///< K-V bit mask
+  unsigned Value;          ///< K-V integer value
+  FeatureBitArray Implies; ///< K-V bit mask
 
   constexpr SubtargetFeatureKV(uint16_t KeyStrOff, uint16_t DescStrOff,
                                unsigned Value, FeatureBitArray Implies)
@@ -135,18 +135,59 @@ struct SubtargetSubTypeKVStorage {
 };
 
 //===----------------------------------------------------------------------===//
+
+// Information about a single "Tunable".
+struct SubtargetTunableKV {
+  uint16_t KeyStrOff;
+  uint16_t DescStrOff;
+  unsigned Value; ///< K-V integer value
+
+  constexpr SubtargetTunableKV(uint16_t KeyStrOff, uint16_t DescStrOff,
+                               unsigned Value)
+      : KeyStrOff(KeyStrOff), DescStrOff(DescStrOff), Value(Value) {}
+
+  // Because of relative string offsets, this type is not copyable.
+  SubtargetTunableKV(const SubtargetTunableKV &) = delete;
+  SubtargetTunableKV &operator=(const SubtargetTunableKV &) = delete;
+
+  const char *key() const {
+    return reinterpret_cast<const char *>(this) + KeyStrOff;
+  }
+
+  const char *desc() const {
+    return reinterpret_cast<const char *>(this) + DescStrOff;
+  }
+
+  /// Compare routine for std::lower_bound
+  bool operator<(StringRef S) const { return StringRef(key()) < S; }
+
+  /// Compare routine for std::is_sorted.
+  bool operator<(const SubtargetTunableKV &Other) const {
+    return StringRef(key()) < StringRef(Other.key());
+  }
+};
+
+template <size_t NumTunables, size_t TunableStrTabSize>
+struct SubtargetTunableKVStorage {
+  SubtargetTunableKV Tunables[NumTunables];
+  char Strings[TunableStrTabSize];
+};
+
+//===----------------------------------------------------------------------===//
 ///
 /// Generic base class for all target subtargets.
 ///
 class LLVM_ABI MCSubtargetInfo {
   Triple TargetTriple;
-  std::string CPU; // CPU being targeted.
-  std::string TuneCPU; // CPU being tuned for.
-  StringTable ProcNames; // Processor list, including aliases
-  ArrayRef<SubtargetFeatureKV> ProcFeatures;  // Processor feature list
-  ArrayRef<SubtargetSubTypeKV> ProcDesc;  // Processor descriptions
+  std::string CPU;            // CPU being targeted.
+  std::string TuneCPU;        // CPU being tuned for.
+  std::string TunablesString; // Tunables string.
+  StringTable ProcNames;      // Processor list, including aliases
+  ArrayRef<SubtargetFeatureKV> ProcFeatures;     // Processor feature list
+  ArrayRef<SubtargetTunableKV> ProcTunables;     // Processor tunable list
+  ArrayRef<SubtargetSubTypeKV> ProcDesc;         // Processor descriptions
   ArrayRef<SubtargetSubTypeAliasKV> ProcAliases; // CPU alias -> processor map
-  const MCSchedModel *ProcSchedModels;    ///< Processor scheduling models.
+  const MCSchedModel *ProcSchedModels; ///< Processor scheduling models.
 
   // Scheduler machine model
   const MCWriteProcResEntry *WriteProcResTable;
@@ -154,16 +195,18 @@ class LLVM_ABI MCSubtargetInfo {
   const MCReadAdvanceEntry *ReadAdvanceTable;
   const MCSchedModel *CPUSchedModel;
 
-  const InstrStage *Stages;            // Instruction itinerary stages
-  const unsigned *OperandCycles;       // Itinerary operand cycles
+  const InstrStage *Stages;      // Instruction itinerary stages
+  const unsigned *OperandCycles; // Itinerary operand cycles
   const unsigned *ForwardingPaths;
-  FeatureBitset FeatureBits;           // Feature bits for current CPU + FS
-  std::string FeatureString;           // Feature string
+  FeatureBitset FeatureBits; // Feature bits for current CPU + FS
+  std::string FeatureString; // Feature string
 
 public:
   MCSubtargetInfo(const MCSubtargetInfo &) = default;
   MCSubtargetInfo(const Triple &TT, StringRef CPU, StringRef TuneCPU,
-                  StringRef FS, StringTable PN, ArrayRef<SubtargetFeatureKV> PF,
+                  StringRef FS, StringRef TS, StringTable PN,
+                  ArrayRef<SubtargetFeatureKV> PF,
+                  ArrayRef<SubtargetTunableKV> PT,
                   ArrayRef<SubtargetSubTypeKV> PD,
                   ArrayRef<SubtargetSubTypeAliasKV> PA, const MCSchedModel *PSM,
                   const MCWriteProcResEntry *WPR, const MCWriteLatencyEntry *WL,
@@ -178,16 +221,16 @@ public:
   StringRef getCPU() const { return CPU; }
   StringRef getTuneCPU() const { return TuneCPU; }
 
-  const FeatureBitset& getFeatureBits() const { return FeatureBits; }
+  const FeatureBitset &getFeatureBits() const { return FeatureBits; }
   void setFeatureBits(const FeatureBitset &FeatureBits_) {
     FeatureBits = FeatureBits_;
   }
 
   StringRef getFeatureString() const { return FeatureString; }
+  bool hasFeature(unsigned Feature) const { return FeatureBits[Feature]; }
 
-  bool hasFeature(unsigned Feature) const {
-    return FeatureBits[Feature];
-  }
+  StringRef getTunablesString() const { return TunablesString; }
+  StringRef getTunableValueString(unsigned Tunable) const;
 
 protected:
   /// Initialize the scheduling model and feature bits.
@@ -239,12 +282,12 @@ public:
 
   /// Return an iterator at the first process resource consumed by the given
   /// scheduling class.
-  const MCWriteProcResEntry *getWriteProcResBegin(
-    const MCSchedClassDesc *SC) const {
+  const MCWriteProcResEntry *
+  getWriteProcResBegin(const MCSchedClassDesc *SC) const {
     return &WriteProcResTable[SC->WriteProcResIdx];
   }
-  const MCWriteProcResEntry *getWriteProcResEnd(
-    const MCSchedClassDesc *SC) const {
+  const MCWriteProcResEntry *
+  getWriteProcResEnd(const MCSchedClassDesc *SC) const {
     return getWriteProcResBegin(SC) + SC->NumWriteProcResEntries;
   }
 

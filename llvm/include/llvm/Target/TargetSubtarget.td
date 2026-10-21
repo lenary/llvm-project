@@ -140,6 +140,7 @@ class AssemblerPredicate<dag cond, string name = ""> {
 
 class TunableType;
 def IntegerTunable : TunableType;
+// FIXME: BooleanTunable?
 
 class SubtargetTunable<string name, TunableType ty, string fieldName, string desc, code default = [{ {} }]> {
   // Name - Tunable name. Used by command-line (`-mtunable=`) and `target-tunables`
@@ -162,13 +163,25 @@ class SubtargetTunable<string name, TunableType ty, string fieldName, string des
   code Default = default;
 }
 
+// This is used by processors, below, to assign specific values to SubtargetTunables.
+//
+// The additional complexity is because these are not present/absent, they are
+// key-value pairs, and the SubtargetTunable is the key.
+class TunableValue<SubtargetTunable tunable, code value> {
+  // The tunable that is being provided a specific value
+  SubtargetTunable Tunable = tunable;
+
+  // Value - the value to assign ths
+  code Value = value;
+}
+
 //===----------------------------------------------------------------------===//
 // Processor chip sets - These values represent each of the chip sets supported
 // by the scheduler. Each Processor definition requires corresponding
 // instruction itineraries.
 //
 class Processor<string n, ProcessorItineraries pi, list<SubtargetFeature> f,
-                list<SubtargetFeature> tunef = []> {
+                list<SubtargetFeature> tunef = [], list<TunableValue> tunev = []> {
   // Name - Chip set name. Used by command line (-mcpu=) to determine the
   // appropriate target chip.
   //
@@ -190,6 +203,9 @@ class Processor<string n, ProcessorItineraries pi, list<SubtargetFeature> f,
   // microarchitectural optimization decisions for a given processor. While
   // Features should contain the architectural features for the processor.
   list<SubtargetFeature> TuneFeatures = tunef;
+
+  // TuneableValues - list of values for specific SubtargetTunables for this CPU.
+  list<TunableValue> TuneableValuess = tunev;
 }
 
 // ProcessorModel allows subtargets to specify the more general
@@ -199,8 +215,8 @@ class Processor<string n, ProcessorItineraries pi, list<SubtargetFeature> f,
 // Although this class always passes NoItineraries to the Processor
 // class, the SchedMachineModel may still define valid Itineraries.
 class ProcessorModel<string n, SchedMachineModel m, list<SubtargetFeature> f,
-                     list<SubtargetFeature> tunef = []>
-  : Processor<n, NoItineraries, f, tunef> {
+                     list<SubtargetFeature> tunef = [], list<TunableValue> tunev = []>
+  : Processor<n, NoItineraries, f, tunef, tunev> {
   let SchedModel = m;
 }
 
